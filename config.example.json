@@ -7,7 +7,19 @@
     "ToEnv": "ALERT_TO",
     "FromNumber": "",
     "ToNumber": "",
-    "DryRunDefault": false
+    "DryRunDefault": false,
+    "TrialMode": true,
+    "TrialTemplate": "sms_account_alerts",
+    "TrialTemplates": {
+      "OnLogon": "sms_account_alerts",
+      "OnUnlock": "sms_account_alerts",
+      "OnRdp": "sms_account_alerts",
+      "OnFailedLogonBurst": "sms_internal_alerts",
+      "OnDefenderDisabled": "sms_internal_alerts",
+      "OnUpdatesPendingCritical": "sms_account_alerts",
+      "OnFirewallOff": "sms_internal_alerts",
+      "OnLock": "sms_account_alerts"
+    }
   },
   "Monitoring": {
     "ActiveDurationMinutes": 45,

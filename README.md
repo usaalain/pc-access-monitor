@@ -26,7 +26,7 @@ Logs default to `%ProgramData%\HomeCompliance\pc-access-monitor\` (falls back to
 
 ## Quick install (home PC)
 
-1. Copy this folder somewhere stable, e.g. `C:\Tools\HomeCompliance\pc-access-monitor\`.
+1. Copy this folder somewhere stable, e.g. `C:\Users\jared\source\repos\jlibert47\pc-access-monitor\`.
 2. Edit `Config.psd1`: set `MachineLabel` (e.g. `xps`), trigger toggles, `ActiveDurationMinutes` (30–60), cooldowns.
 3. Set **User** or **Machine** environment variables (never commit tokens):
 
@@ -51,7 +51,7 @@ Logs default to `%ProgramData%\HomeCompliance\pc-access-monitor\` (falls back to
 4. **Elevated** PowerShell:
 
    ```powershell
-   cd C:\Tools\HomeCompliance\pc-access-monitor
+   cd C:\Users\jared\source\repos\jlibert47\pc-access-monitor
    .\Install-Watcher.ps1
    ```
 
@@ -78,7 +78,7 @@ Logs default to `%ProgramData%\HomeCompliance\pc-access-monitor\` (falls back to
 ## Test with DryRun (no SMS charge)
 
 ```powershell
-cd C:\Tools\HomeCompliance\pc-access-monitor
+cd C:\Users\jared\source\repos\jlibert47\pc-access-monitor
 .\Send-SmsAlert.ps1 -Body "hello from xps" -DryRun
 .\Watch-PcAccess.ps1 -DryRun -Once
 ```
@@ -88,7 +88,32 @@ Check `%ProgramData%\HomeCompliance\pc-access-monitor\sms.log` and `watcher.log`
 Live SMS (after env vars set):
 
 ```powershell
-.\Send-SmsAlert.ps1 -Body "live test from xps"
+.\Send-SmsAlert.ps1 -Body "sms_account_alerts"   # trial template; custom text after upgrade
+```
+
+
+## Twilio trial mode (current default)
+
+Twilio **trial** accounts cannot send custom SMS text. `Config.psd1` sets:
+
+- `Sms.TrialMode = $true`
+- `Sms.TrialTemplate = 'sms_account_alerts'`
+- optional `Sms.TrialTemplates` per trigger (`OnLogon`, `OnDefenderDisabled`, …)
+
+Behavior:
+
+1. Full alert detail is always written to `alerts.log` / `watcher.log`.
+2. The Twilio API `Body` is a template name (`sms_account_alerts`, `sms_internal_alerts`, …).
+3. `TWILIO_FROM` must be the **trial From** number from Console → Try out SMS (not your personal `ALERT_TO`).
+4. `ALERT_TO` must be a verified recipient (`+1` + 10 digits for US).
+
+After you **upgrade** the Twilio account, set `TrialMode = $false` to send custom bodies again.
+
+Live trial test:
+
+```powershell
+cd C:\Users\jared\source\repos\jlibert47\pc-access-monitor
+.\Send-SmsAlert.ps1 -Body "sms_account_alerts"
 ```
 
 ## Uninstall
@@ -104,6 +129,7 @@ Or manually remove tasks `HomeCompliance-PcAccessMonitor` and `HomeCompliance-Pc
 - Without admin rights, Security log reads fail — watcher logs a warning and keeps running (signal triggers may still work while “active” if entered manually / prior state).
 - Windows Update trigger is **best-effort**; if COM/module search fails, it skips and logs.
 - Continuous task + interval `-Once` helper: if two instances overlap briefly, cooldown/dedupe reduces duplicate SMS.
+- On trial, only predefined Twilio SMS templates work as API Body; see **Twilio trial mode** above.
 - Secrets must stay in environment variables (or OS secret store); `Config.psd1` only holds non-secret placeholders.
 
 ## Owner

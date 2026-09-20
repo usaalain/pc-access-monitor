@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Monitor Windows PC access events, enter active monitoring, fire modular SMS triggers.
 
@@ -22,7 +22,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$ConfigPath = (Join-Path $PSScriptRoot 'Config.psd1'),
+    [string]$ConfigPath,
     [switch]$DryRun,
     [switch]$Once,
     [int]$MaxCycles = 0
@@ -31,6 +31,17 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Continue'
 
+# Resolve script directory even when $PSScriptRoot is empty (some hosts / task launches)
+$script:HcScriptDir = $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($script:HcScriptDir)) {
+    if ($PSCommandPath) { $script:HcScriptDir = Split-Path -Parent $PSCommandPath }
+    elseif ($MyInvocation.MyCommand.Path) { $script:HcScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+    else { $script:HcScriptDir = (Get-Location).Path }
+}
+if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
+    $ConfigPath = Join-Path $script:HcScriptDir 'Config.psd1'
+}
+
 # --- state (script scope) ---
 $script:HcConfig        = $null
 $script:HcLogRoot       = $null
@@ -38,7 +49,7 @@ $script:HcActiveUntil   = $null
 $script:HcLastEventTime = [datetime]::MinValue
 $script:HcCooldownMap   = @{}   # TriggerKey -> last fire UTC
 $script:HcFailedLogons  = [System.Collections.Generic.List[datetime]]::new()
-$script:HcSmsScript     = Join-Path $PSScriptRoot 'Send-SmsAlert.ps1'
+$script:HcSmsScript     = Join-Path $script:HcScriptDir 'Send-SmsAlert.ps1'
 
 function Write-HcWatcherLog {
     param(
@@ -153,7 +164,7 @@ function Send-HcAlert {
     )
 
     if (Test-HcCooldown -TriggerKey $TriggerKey) {
-        Write-HcWatcherLog -Message "Suppressed (cooldown): $TriggerKey — $Summary"
+        Write-HcWatcherLog -Message "Suppressed (cooldown): $TriggerKey - $Summary"
         return
     }
 
@@ -162,7 +173,7 @@ function Send-HcAlert {
     $body = "[$label/$hostName][$Severity] $TriggerKey`: $Summary"
     if ($Detail) {
         $trim = if ($Detail.Length -gt 280) { $Detail.Substring(0, 280) + '...' } else { $Detail }
-        $body = "$body | $trim"
+        $body = ($body + ' | ' + $trim)
     }
 
     Write-HcWatcherLog -Level 'ALERT' -Message $body
@@ -172,9 +183,12 @@ function Send-HcAlert {
     try {
         $smsArgs = @{
             Body       = $body
+            TriggerKey = $TriggerKey
             ConfigPath = $ConfigPath
         }
         if ($DryRun) { $smsArgs['DryRun'] = $true }
+        # Full detail stays in alerts.log / watcher.log. On TrialMode, Send-SmsAlert
+        # maps TriggerKey to a Twilio template name for the API Body.
         & $script:HcSmsScript @smsArgs
         Set-HcCooldown -TriggerKey $TriggerKey
     } catch {

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Install or uninstall the PC access monitor as a Windows Scheduled Task.
 
@@ -29,18 +29,29 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$ConfigPath = (Join-Path $PSScriptRoot 'Config.psd1'),
+    [string]$ConfigPath,
     [int]$IntervalMinutes = 5,
     [switch]$Uninstall,
     [switch]$RunAsSystem,
-    [switch]$DryRunSms
+    [switch]$DryRunSms,
+    [string]$TaskUser
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$scriptDir = $scriptDir
+if ([string]::IsNullOrWhiteSpace($scriptDir)) {
+    if ($PSCommandPath) { $scriptDir = Split-Path -Parent $PSCommandPath }
+    elseif ($MyInvocation.MyCommand.Path) { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+    else { $scriptDir = (Get-Location).Path }
+}
+if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
+    $ConfigPath = Join-Path $scriptDir 'Config.psd1'
+}
+
 $TaskName = 'HomeCompliance-PcAccessMonitor'
-$WatchScript = Join-Path $PSScriptRoot 'Watch-PcAccess.ps1'
+$WatchScript = Join-Path $scriptDir 'Watch-PcAccess.ps1'
 
 function Test-IsAdmin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -64,9 +75,9 @@ if (-not (Test-Path -LiteralPath $WatchScript)) {
     throw "Missing $WatchScript"
 }
 if (-not (Test-Path -LiteralPath $ConfigPath)) {
-    $exampleJson = Join-Path $PSScriptRoot 'config.example.json'
+    $exampleJson = Join-Path $scriptDir 'config.example.json'
     Write-Warning "Config.psd1 not found at $ConfigPath. A default Config.psd1 should ship with the toolkit; copy/edit before relying on SMS."
-    if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Config.psd1'))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $scriptDir 'Config.psd1'))) {
         throw "Create Config.psd1 (see config.example.json) before installing."
     }
 }
@@ -90,11 +101,11 @@ $argOnce       = "-NoProfile -ExecutionPolicy Bypass -File `"$WatchScript`" -Con
 
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
-$actionLogon = New-ScheduledTaskAction -Execute $psExe -Argument $argContinuous -WorkingDirectory $PSScriptRoot
-$actionPoll  = New-ScheduledTaskAction -Execute $psExe -Argument $argOnce -WorkingDirectory $PSScriptRoot
+$actionLogon = New-ScheduledTaskAction -Execute $psExe -Argument $argContinuous -WorkingDirectory $scriptDir
+$actionPoll  = New-ScheduledTaskAction -Execute $psExe -Argument $argOnce -WorkingDirectory $scriptDir
 
 $triggerLogon = New-ScheduledTaskTrigger -AtLogOn
-$triggerPoll  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration ([TimeSpan]::MaxValue)
+$triggerPoll  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration (New-TimeSpan -Days 3650)
 
 # Combine: one task with two triggers / two actions is awkward on older schtasks;
 # register primary continuous-at-logon task, plus a helper -Once poller.
@@ -107,7 +118,9 @@ if ($RunAsSystem) {
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 } else {
     $runLevel = if ($admin) { 'Highest' } else { 'Limited' }
-    $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel $runLevel
+    $taskUserId = if ($TaskUser) { $TaskUser } else { $env:USERNAME }
+    $principal = New-ScheduledTaskPrincipal -UserId $taskUserId -LogonType Interactive -RunLevel $runLevel
+    Write-Output "Registering tasks for user '$taskUserId' (RunLevel=$runLevel)."
 }
 
 # Primary: at logon, continuous watcher
@@ -128,11 +141,11 @@ Installed:
 Config: $ConfigPath
 Script: $WatchScript
 
-IMPORTANT — Security event log:
+IMPORTANT - Security event log:
   Reading Microsoft-Windows-Security-Auditing events requires Administrator
   (or SeSecurityPrivilege). Re-run this installer from elevated PowerShell if needed.
 
-SMS secrets (User or Machine env vars — do not put tokens in Config.psd1):
+SMS secrets (User or Machine env vars - do not put tokens in Config.psd1):
   TWILIO_ACCOUNT_SID
   TWILIO_AUTH_TOKEN
   TWILIO_FROM          (E.164, e.g. +15551234567)
@@ -140,7 +153,7 @@ SMS secrets (User or Machine env vars — do not put tokens in Config.psd1):
 
 Test:
   powershell -NoProfile -File `"$WatchScript`" -DryRun -Once
-  powershell -NoProfile -File `"$(Join-Path $PSScriptRoot 'Send-SmsAlert.ps1')`" -Body 'test' -DryRun
+  powershell -NoProfile -File `"$(Join-Path $scriptDir 'Send-SmsAlert.ps1')`" -Body 'sms_account_alerts' -DryRun
 
 Uninstall:
   powershell -NoProfile -File `"$PSCommandPath`" -Uninstall
@@ -148,5 +161,5 @@ Uninstall:
 
 "@
 
-# Also remove helper on -Uninstall of main — handle both here if user only passes -Uninstall above.
+# Also remove helper on -Uninstall of main - handle both here if user only passes -Uninstall above.
 # (Uninstall branch already returned; document helper removal.)

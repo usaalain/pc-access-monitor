@@ -1,9 +1,12 @@
-<#
+﻿<#
 .SYNOPSIS
   Send an SMS alert via Twilio REST API (or dry-run / log only).
 
 .PARAMETER Body
-  Message text.
+  Message text, or (on Twilio trial) a predefined template name such as sms_account_alerts.
+
+.PARAMETER TriggerKey
+  Optional trigger id used to pick a TrialTemplates entry when TrialMode is on.
 
 .PARAMETER DryRun
   Log the message without calling Twilio.
@@ -12,16 +15,19 @@
   Optional path to Config.psd1 (env vars always win for secrets).
 
 .EXAMPLE
-  .\Send-SmsAlert.ps1 -Body "Test from xps" -DryRun
+  .\Send-SmsAlert.ps1 -Body "sms_account_alerts"
+  .\Send-SmsAlert.ps1 -Body "custom text after upgrade" -DryRun
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$Body,
 
+    [string]$TriggerKey,
+
     [switch]$DryRun,
 
-    [string]$ConfigPath = (Join-Path $PSScriptRoot 'Config.psd1'),
+    [string]$ConfigPath,
 
     [string]$To,
     [string]$From
@@ -29,6 +35,17 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+$scriptDir = $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($scriptDir)) {
+    if ($PSCommandPath) { $scriptDir = Split-Path -Parent $PSCommandPath }
+    elseif ($MyInvocation.MyCommand.Path) { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+    else { $scriptDir = (Get-Location).Path }
+}
+if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
+    $ConfigPath = Join-Path $scriptDir 'Config.psd1'
+}
+
 
 function Get-HcLogRoot {
     param([hashtable]$Cfg)
@@ -51,6 +68,47 @@ function Write-HcLog {
     Write-Verbose $line
 }
 
+function Test-HcTwilioTemplateName {
+    param([string]$Name)
+    return [bool]($Name -match '^sms_[a-z0-9_]+$')
+}
+
+function Resolve-HcSmsBody {
+    param(
+        [string]$RequestedBody,
+        [string]$TriggerKey,
+        [hashtable]$Cfg
+    )
+    $detail = $RequestedBody
+    $trial = $false
+    $template = $null
+    if ($Cfg -and $Cfg.Sms -and $Cfg.Sms.TrialMode -eq $true) {
+        $trial = $true
+        if ($TriggerKey -and $Cfg.Sms.TrialTemplates -and $Cfg.Sms.TrialTemplates.ContainsKey($TriggerKey)) {
+            $template = [string]$Cfg.Sms.TrialTemplates[$TriggerKey]
+        }
+        if (-not $template -and $Cfg.Sms.TrialTemplate) {
+            $template = [string]$Cfg.Sms.TrialTemplate
+        }
+        if (-not $template) { $template = 'sms_account_alerts' }
+        if (Test-HcTwilioTemplateName -Name $RequestedBody) {
+            $template = $RequestedBody
+        }
+        return @{
+            ApiBody     = $template
+            Detail      = $detail
+            TrialMode   = $true
+            Template    = $template
+        }
+    }
+    return @{
+        ApiBody   = $RequestedBody
+        Detail    = $detail
+        TrialMode = $false
+        Template  = $null
+    }
+}
+
 $config = $null
 if (Test-Path -LiteralPath $ConfigPath) {
     try {
@@ -61,10 +119,6 @@ if (Test-Path -LiteralPath $ConfigPath) {
 }
 
 $logRoot = Get-HcLogRoot -Cfg $config
-if ($DryRun -or ($config -and $config.Sms -and $config.Sms.DryRunDefault -eq $true -and -not $PSBoundParameters.ContainsKey('DryRun'))) {
-    # Only force DryRun from config when caller did not pass -DryRun:$false explicitly via switch quirks;
-    # treat config DryRunDefault as advisory if -DryRun not set.
-}
 $useDryRun = [bool]$DryRun
 if (-not $PSBoundParameters.ContainsKey('DryRun') -and $config -and $config.Sms -and $config.Sms.DryRunDefault) {
     $useDryRun = $true
@@ -96,9 +150,17 @@ if (-not $To) {
     if (-not $To -and $config -and $config.Sms.ToNumber) { $To = $config.Sms.ToNumber }
 }
 
+$resolved = Resolve-HcSmsBody -RequestedBody $Body -TriggerKey $TriggerKey -Cfg $config
+$apiBody = $resolved.ApiBody
+
+if ($From -and $To -and ($From -eq $To)) {
+    Write-HcLog -LogRoot $logRoot -Level 'ERROR' -Message 'TWILIO_FROM equals ALERT_TO. From must be the Twilio trial/sender number, To is your phone.'
+    throw 'SMS not sent: TWILIO_FROM must not equal ALERT_TO (use the Twilio trial From number).'
+}
+
 if ($useDryRun) {
-    Write-HcLog -LogRoot $logRoot -Level 'DRYRUN' -Message "To=$To From=$From Body=$Body"
-    Write-Output "[DryRun] SMS would send To=$To Body=$Body"
+    Write-HcLog -LogRoot $logRoot -Level 'DRYRUN' -Message "To=$To From=$From ApiBody=$apiBody Detail=$($resolved.Detail) TrialMode=$($resolved.TrialMode)"
+    Write-Output "[DryRun] SMS would send To=$To ApiBody=$apiBody Detail=$($resolved.Detail)"
     return
 }
 
@@ -118,13 +180,13 @@ $headers = @{
 $form = @{
     To   = $To
     From = $From
-    Body = $Body
+    Body = $apiBody
 }
 
 try {
     $resp = Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -Body $form -ContentType 'application/x-www-form-urlencoded'
     $sid = $resp.sid
-    Write-HcLog -LogRoot $logRoot -Level 'INFO' -Message "Sent SMS sid=$sid To=$To"
+    Write-HcLog -LogRoot $logRoot -Level 'INFO' -Message "Sent SMS sid=$sid To=$To ApiBody=$apiBody Detail=$($resolved.Detail)"
     Write-Output $resp
 } catch {
     Write-HcLog -LogRoot $logRoot -Level 'ERROR' -Message "Twilio send failed: $($_.Exception.Message)"
