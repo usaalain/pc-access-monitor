@@ -1,0 +1,35 @@
+{
+  "Sms": {
+    "Provider": "Twilio",
+    "AccountSidEnv": "TWILIO_ACCOUNT_SID",
+    "AuthTokenEnv": "TWILIO_AUTH_TOKEN",
+    "FromEnv": "TWILIO_FROM",
+    "ToEnv": "ALERT_TO",
+    "FromNumber": "",
+    "ToNumber": "",
+    "DryRunDefault": false
+  },
+  "Monitoring": {
+    "ActiveDurationMinutes": 45,
+    "PollIntervalSeconds": 120,
+    "EventPollSeconds": 30,
+    "IncludeLockEvents": true,
+    "LogRoot": "%ProgramData%\\HomeCompliance\\pc-access-monitor"
+  },
+  "Dedupe": {
+    "CooldownMinutes": 15,
+    "FailedLogonBurstThreshold": 5,
+    "FailedLogonBurstWindowMinutes": 10
+  },
+  "Triggers": {
+    "OnLogon": true,
+    "OnUnlock": true,
+    "OnRdp": true,
+    "OnFailedLogonBurst": true,
+    "OnDefenderDisabled": true,
+    "OnUpdatesPendingCritical": true,
+    "OnFirewallOff": true,
+    "OnLock": false
+  },
+  "MachineLabel": "xps"
+}
