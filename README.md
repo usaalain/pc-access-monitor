@@ -14,6 +14,7 @@ Windows PowerShell toolkit for **xps** (and other home PCs) that watches legitim
 | `Config.psd1` | Live config (edit toggles; **no secrets**) |
 | `config.example.json` | Same settings documented as JSON |
 | `triggers/*.ps1` | Extra modular triggers (Defender, updates, firewall) |
+| `PcAccessMonitor-Gui.ps1` | Windows desktop control panel for starting/stopping the watcher and viewing logs |
 
 Logs default to `%ProgramData%\HomeCompliance\pc-access-monitor\` (falls back to `%LOCALAPPDATA%\...`).
 
@@ -90,6 +91,18 @@ Live SMS (after env vars set):
 ```powershell
 .\Send-SmsAlert.ps1 -Body "sms_account_alerts"   # trial template; custom text after upgrade
 ```
+
+## Desktop GUI
+
+Launch the Windows desktop control panel from PowerShell:
+
+```powershell
+.\PcAccessMonitor-Gui.ps1
+```
+
+The GUI can start or stop the watcher, run a one-cycle scan, enable Dry Run mode,
+open `Config.psd1` in Notepad, open the log folder, and display live watcher,
+alert, and SMS logs.
 
 
 ## Twilio trial mode (current default)
