@@ -7,7 +7,7 @@ Windows PowerShell toolkit for **xps** (and other home PCs) that watches legitim
 ## Files
 
 | File | Role |
-|------|------|
+| ------ | ------ |
 | `Watch-PcAccess.ps1` | Main watcher: Security events + active monitoring + triggers |
 | `Send-SmsAlert.ps1` | Isolated Twilio REST SMS sender (`-DryRun` supported) |
 | `Install-Watcher.ps1` | Registers Scheduled Tasks (logon + interval) |
@@ -103,7 +103,6 @@ Launch the Windows desktop control panel from PowerShell:
 The GUI can start or stop the watcher, run a one-cycle scan, enable Dry Run mode,
 open `Config.psd1` in Notepad, open the log folder, and display live watcher,
 alert, and SMS logs.
-
 
 ## Twilio trial mode (current default)
 
